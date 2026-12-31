@@ -21,6 +21,14 @@ data class ModelFile(
     val sizeBytes: Long = 0,
     /** 内容完全相同的其他下载地址；按 [DownloadMirrors] 的线路偏好排序后依次尝试。 */
     val mirrors: List<String> = emptyList(),
+    /**
+     * 下载到的是 gzip 压缩包（[downloadUrl] 指向 `xxx.gz`），装进模型目录的是解压后的 [name]。
+     * [sha256] / [sizeBytes] 描述**解压后**的安装文件（[validateDownloadedModel] 与 [reuseModelFile] 直接可用），
+     * [gzipSha256] / [gzipSizeBytes] 描述**下载到的压缩包**（断点续传与下载后校验按它走）。
+     */
+    val gzip: Boolean = false,
+    val gzipSha256: String = "",
+    val gzipSizeBytes: Long = 0,
 )
 
 /** 单个模型版本：文件清单 + 归档 + 元信息。 */

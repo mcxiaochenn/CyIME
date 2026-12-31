@@ -249,7 +249,8 @@ internal object SpeechPlanner {
         fun name(m: String) = when (m) {
             "paraformer" -> "Paraformer"; "zipformer" -> "Zipformer 中文"; "sensevoice" -> "SenseVoice"
             "qwen3" -> "千问 0.6B"; "zipformer-ja-fp32" -> "日语 Zipformer 原版"; "zipformer-ja-int8" -> "日语 Zipformer 轻量"
-            "xasr" -> "X-ASR 整句"; "xstream" -> "X-ASR 流式"; "whisper-turbo" -> "Whisper turbo（显卡）"; else -> m
+            "xasr" -> "X-ASR 整句"; "xstream" -> "X-ASR 流式"; "whisper-turbo" -> "Whisper turbo（显卡）"
+            "tinyasr" -> "TinyASR"; else -> m
         }
         return (listOfNotNull(draft) + steps).joinToString(" → ", transform = ::name)
     }

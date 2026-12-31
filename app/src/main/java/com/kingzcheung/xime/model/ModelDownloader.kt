@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
+import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileInputStream
@@ -177,6 +178,13 @@ object ModelDownloader {
             }
             val urls = DownloadMirrors.candidates(context, file.downloadUrl, file.mirrors)
             if (urls.isEmpty()) throw IOException("缺少下载地址：${file.name}")
+            // gzip 条目：下载与断点续传按压缩包的摘要和大小走；解压后的文件由 validateDownloadedModel 再校验一遍。
+            // 压缩包摘要为空时 verifyModelDigest 会直接返回，压缩包本身就没人校验了 —— 宁可不下。
+            if (file.gzip && (file.gzipSha256.isBlank() || file.gzipSizeBytes <= 0 || file.sha256.isBlank() || file.sizeBytes <= 0)) {
+                throw IOException("模型条目缺少校验值：${file.name}")
+            }
+            val downloadSha = if (file.gzip) file.gzipSha256 else file.sha256
+            val downloadSize = if (file.gzip) file.gzipSizeBytes else file.sizeBytes
             val modelsRoot = ModelStorage.getModelsRoot(context)
             var lastError: Exception? = null
             // 慢线路先跳过、排到最后再试：只按地区排序时，一条能连上但很慢的线路会一直下到底，不会换到快的。
@@ -188,21 +196,21 @@ object ModelDownloader {
                 val url = pending.removeFirstOrNull() ?: slow.removeFirst()
                 currentCoroutineContext().ensureActive()
                 // 有 sha256 时各线路共用一份 .part（同一个文件），没有时每条线路一份。
-                val partial = PartialDownloads.partialFile(modelsRoot, file.sha256, url)
+                val partial = PartialDownloads.partialFile(modelsRoot, downloadSha, url)
                 var written = 0L
                 try {
-                    written = downloadSingleFile(url, partial, file.sizeBytes, skipIfSlow = pending.isNotEmpty()) { fileProgress ->
+                    written = downloadSingleFile(url, partial, downloadSize, skipIfSlow = pending.isNotEmpty()) { fileProgress ->
                         val overall = (index.toFloat() + fileProgress) / totalFiles
                         onProgress(ModelDownloadState.Downloading(overall, 0, -1))
                     }
                     // 换线路的前提是内容一致：每条线路下载完都按目录哈希校验。
                     try {
-                        verifyModelDigest(partial, file.sha256)
+                        verifyModelDigest(partial, downloadSha)
                     } catch (e: IOException) {
                         partial.delete() // 内容坏了，续不了，下次从头下
                         throw e
                     }
-                    PartialDownloads.promote(partial, target)
+                    if (file.gzip) extractGzip(partial, target) else PartialDownloads.promote(partial, target)
                     lastError = null
                     break
                 } catch (e: CancellationException) {
@@ -343,6 +351,38 @@ object ModelDownloader {
                 }
             }
         }
+    }
+
+    /**
+     * gzip 压缩包流式解压到 [target]（先写临时文件再改名，中途失败不留半截文件）。
+     * 成功或失败都删掉压缩包：摘要已经对得上却解不开，说明这份内容不是我们要的，留着只会让下次接着续。
+     */
+    internal fun extractGzip(archiveFile: File, target: File) {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, ".${target.name}.unzip")
+        try {
+            FileInputStream(archiveFile).use { fis ->
+                BufferedInputStream(fis, 65536).use { bis ->
+                    GzipCompressorInputStream(bis).use { gz ->
+                        FileOutputStream(temp).use { out ->
+                            val buffer = ByteArray(64 * 1024)
+                            var len: Int
+                            while (gz.read(buffer).also { len = it } != -1) out.write(buffer, 0, len)
+                        }
+                    }
+                }
+            }
+            target.delete()
+            if (!temp.renameTo(target)) {
+                temp.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+                temp.delete()
+            }
+        } catch (e: Exception) {
+            temp.delete()
+            archiveFile.delete()
+            throw IOException("模型压缩包解压失败：${archiveFile.name}", e)
+        }
+        archiveFile.delete()
     }
 
     internal fun extractTarBz2(archiveFile: File, targetDir: File) {

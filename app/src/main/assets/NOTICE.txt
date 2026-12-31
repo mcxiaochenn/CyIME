@@ -84,6 +84,29 @@ Models are downloaded on first use, or bundled in the offline edition only:
   voiceprints stay on the device.
 
 ================================================================================
+TinyASR offline speech recognition (optional download)
+================================================================================
+
+TinyASR (dkaraush/tinyasr, Telegram), Apache-2.0: https://github.com/dkaraush/tinyasr
+Source vendored at app/src/main/jni/tinyasr, pinned to commit
+c2e03f26442ab2e4b9e14c3919a85eede2f86d84; full license text:
+app/src/main/jni/tinyasr/LICENSE. The JNI wrapper is app/src/main/jni/tinyasr_jni.cc.
+That repository was GPL-3.0-or-later until 2026-12-29 (commit ded454fb) and is
+Apache-2.0 since; the vendored copy is from the Apache-2.0 revision.
+
+Models are downloaded on request, not bundled:
+- TinyASR language packs zh.tzf / en-es-it-pt.tzf / ja.tzf / ko.tzf and the shared
+  silero_vad.onnx + tinylid.bin, from the models/ directory of the same pinned commit or
+  the official mirror https://huggingface.co/TelegramMessenger/TinyASR. Apache-2.0 per
+  the upstream README, which covers the model files.
+- Trained mainly on YODAS v3 (https://huggingface.co/datasets/espnet/yodas),
+  Creative Commons Attribution 3.0 (CC BY 3.0): attribution required.
+- Voice activity detection: Silero VAD (snackers4/silero-vad), MIT:
+  licenses/silero-vad-MIT.txt.
+
+Recognition runs on the device; no audio is sent anywhere.
+
+================================================================================
 English glide typing word-pair statistics
 ================================================================================
 

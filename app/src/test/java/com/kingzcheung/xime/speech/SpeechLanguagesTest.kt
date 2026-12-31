@@ -106,10 +106,11 @@ class SpeechLanguagesTest {
         assertFalse(SpeechLanguages.supports(SpeechModelCatalog.TWO_PASS, InputLanguage.JAPANESE))
         assertTrue(SpeechLanguages.supports(SpeechModelCatalog.TWO_PASS, InputLanguage.ENGLISH))
         InputLanguage.speech.forEach { assertTrue(SpeechLanguages.supports(SpeechModelCatalog.SENSEVOICE, it)) }
-        // 没有西班牙、德、法、俄语识别器：不能交给 SenseVoice 当中文识别。韩语只有 SenseVoice（#453）。
+        // 没有西班牙、德、法、俄语识别器：不能交给 SenseVoice 当中文识别。韩语只有 SenseVoice（#453）与 TinyASR 的韩语包。
         for (letters in com.kingzcheung.xime.settings.LetterLanguage.entries)
             SpeechModelSelection.primaryIds.forEach {
-                assertEquals(letters == com.kingzcheung.xime.settings.LetterLanguage.KOREAN && it == SpeechModelCatalog.SENSEVOICE,
+                assertEquals(letters == com.kingzcheung.xime.settings.LetterLanguage.KOREAN &&
+                    (it == SpeechModelCatalog.SENSEVOICE || it == SpeechModelCatalog.TINYASR),
                     SpeechLanguages.supports(it, letters.language))
             }
         InputLanguage.entries.forEach { assertFalse(SpeechLanguages.supports("unknown-model", it)) }

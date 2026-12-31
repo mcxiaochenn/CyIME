@@ -168,6 +168,7 @@ internal fun composeDictationPlanId(
 }
 
 private fun primaryStageLabel(primaryId: String): String = when (primaryId) {
+    "tinyasr" -> "TinyASR"
     "xstream" -> "X-ASR 流式"
     "paraformer" -> "Paraformer"
     "zipformer" -> "Zipformer"
@@ -182,6 +183,21 @@ private fun secondStageLabel(secondId: String): String = when (secondId) {
     "sensevoice" -> "SenseVoice"
     "xasr" -> "X-ASR 整句"
     else -> secondId
+}
+
+/** 这种语言的 TinyASR 语言包；TinyASR 不在调度表里，只能手动选。 */
+private fun tinyAsrPackFor(language: InputLanguage): String? = when (language) {
+    InputLanguage.CHINESE -> SpeechModelCatalog.TINYASR_ZH
+    InputLanguage.ENGLISH -> SpeechModelCatalog.TINYASR_EN
+    InputLanguage.JAPANESE -> SpeechModelCatalog.TINYASR_JA
+    InputLanguage.KOREAN -> SpeechModelCatalog.TINYASR_KO
+    else -> null
+}
+
+/** TinyASR 的一次识别选项：语言包和共享组件都下载了才算就绪（[StageModelPickerDialog] 按 catalogIds 判「未下载」）。 */
+private fun tinyAsrOption(language: InputLanguage): SingleStageModelOption? = tinyAsrPackFor(language)?.let { pack ->
+    SingleStageModelOption("tinyasr", "TinyASR", "${speechModelFacts(pack)}（另需共享组件 5.5 MB）",
+        listOf(pack, SpeechModelCatalog.TINYASR_SHARED))
 }
 
 private fun primaryOptionsForLanguage(
@@ -209,7 +225,7 @@ private fun primaryOptionsForLanguage(
     else -> listOf(
         SingleStageModelOption("sensevoice", "SenseVoice", "停顿后整句出字 · 228 MB", listOf(SpeechModelCatalog.SENSEVOICE)),
     )
-}
+} + listOfNotNull(tinyAsrOption(language))
 
 private fun secondPassOptionsFor(
     language: InputLanguage,
@@ -360,10 +376,12 @@ internal fun SpeechDictationModelSubPage(
     }
     LaunchedEffect(models, downloads, choiceVersion) {
         withContext(Dispatchers.IO) {
+            // TinyASR 是伪 mode：包 id 永远不会作为 mode 选中，selection(TINYASR) 只反映中文那一份，所以按条目逐个查。
             val packs = (SpeechModelSelection.primaryIds + listOf(SpeechModelCatalog.ZIPFORMER_JA))
                 .distinct()
-                .filter { runCatching { manager.selection(it).ready }.getOrDefault(false) }
-                .toSet()
+                .filter { it != SpeechModelCatalog.TINYASR && runCatching { manager.selection(it).ready }.getOrDefault(false) }
+                .toSet() + (SpeechModelCatalog.tinyAsrPacks + SpeechModelCatalog.TINYASR_SHARED)
+                .filter { runCatching { manager.isTinyAsrEntryReady(it) }.getOrDefault(false) }
             ready = if (runCatching { manager.isXasrReady() }.getOrDefault(false)) packs + SpeechModelCatalog.XASR else packs
             plans = languages.associateWith { manager.plannedDictation(it) }
             autoPlans = languages.associateWith { manager.autoDictation(it) }
@@ -394,7 +412,11 @@ internal fun SpeechDictationModelSubPage(
         val nextPlanId = composeDictationPlanId(currentLanguage, nextPrimary, nextSecond, allowedChoices)
         val (resolvedPrimary, resolvedSecond) = splitDictationPlanId(nextPlanId, currentLanguage)
         val neededCatalogIds = buildList {
-            catalogIdOfPolicyModel(resolvedPrimary)?.let(::add)
+            if (resolvedPrimary == "tinyasr") {
+                // TinyASR：语言包 + 共享组件（VAD 是 tinyasr_load 的必填输入）。
+                tinyAsrPackFor(currentLanguage)?.let(::add)
+                add(SpeechModelCatalog.TINYASR_SHARED)
+            } else catalogIdOfPolicyModel(resolvedPrimary)?.let(::add)
             when (resolvedSecond) {
                 "sensevoice" -> add(SpeechModelCatalog.SENSEVOICE)
                 "xasr" -> {
@@ -430,7 +452,10 @@ internal fun SpeechDictationModelSubPage(
         }
 
         if (allowedChoices.isNotEmpty()) {
-            val primaryReady = catalogIdOfPolicyModel(activePrimaryId)?.let { it in ready } ?: true
+            val tinyAsrPack = tinyAsrPackFor(currentLanguage)
+            val primaryReady = if (activePrimaryId == "tinyasr") {
+                tinyAsrPack != null && tinyAsrPack in ready && SpeechModelCatalog.TINYASR_SHARED in ready
+            } else catalogIdOfPolicyModel(activePrimaryId)?.let { it in ready } ?: true
             val secondReady = when (activeSecondId) {
                 SECOND_PASS_NONE -> true
                 "sensevoice" -> SpeechModelCatalog.SENSEVOICE in ready
@@ -535,7 +560,31 @@ internal fun SpeechDictationModelSubPage(
             }
         }
 
-        val missing = speechPacks(currentLanguage).filter { it !in ready }
+        // TinyASR 不在调度表里（speechPacks 只列调度表接的包）：手动选了它或已经下过它的包，才把这两行放出来。
+        val tinyAsrRelevant = activePrimaryId == "tinyasr" || ready.any { SpeechModelCatalog.isTinyAsrEntry(it) }
+        val missing = (speechPacks(currentLanguage) +
+            if (tinyAsrRelevant) listOfNotNull(tinyAsrPackFor(currentLanguage)) + SpeechModelCatalog.TINYASR_SHARED else emptyList())
+            .distinct().filter { it !in ready }
+
+        if (tinyAsrRelevant) {
+            var tinyAsrAuto by remember { mutableStateOf(manager.tinyAsrAutoEnabled()) }
+            SettingsSection(title = "TinyASR") {
+                Box(Modifier.testTag("speech-tinyasr-auto")) {
+                    SettingsToggleItem(
+                        icon = Icons.TwoTone.AutoAwesome,
+                        title = "自动判断语言",
+                        subtitle = "装了不止一个 TinyASR 语言包时，先听几秒再判断用哪个包；判错时整段会按错语言识别。",
+                        checked = tinyAsrAuto,
+                        onCheckedChange = { next ->
+                            tinyAsrAuto = next
+                            manager.setTinyAsrAuto(next)
+                            choiceVersion++
+                            onChoiceChanged()
+                        },
+                    )
+                }
+            }
+        }
         if (missing.isNotEmpty()) {
             SettingsSection(title = "可下载的语音包") {
                 missing.forEachIndexed { index, id ->
@@ -1061,6 +1110,11 @@ internal fun speechPlanSummary(language: InputLanguage, plan: SpeechPlan?, ready
 
 /** Factual file sizes and output timing; do not invent cross-device latency, RAM or accuracy scores. */
 internal fun speechModelFacts(id: String): String = when (id) {
+    SpeechModelCatalog.TINYASR_ZH -> "中文 · 边说边出字 · 35.5 MB"
+    SpeechModelCatalog.TINYASR_EN -> "英文 · 边说边出字 · 30.7 MB"
+    SpeechModelCatalog.TINYASR_JA -> "日语 · 边说边出字 · 37.0 MB"
+    SpeechModelCatalog.TINYASR_KO -> "韩语 · 边说边出字 · 36.0 MB"
+    SpeechModelCatalog.TINYASR_SHARED -> "TinyASR 必需 · 语音活动检测与自动语种 · 5.5 MB"
     SpeechModelCatalog.PARAFORMER -> "中英 · 边说边出字 · 226 MB"
     SpeechModelCatalog.XSTREAM -> "中英 · 流式初稿 · 134 MB"
     SpeechModelCatalog.SENSEVOICE -> "中英日粤韩 · 停顿校正 · 228 MB"
@@ -1073,6 +1127,11 @@ internal fun speechModelFacts(id: String): String = when (id) {
 }
 
 internal fun speechPackName(id: String): String = when (id) {
+    SpeechModelCatalog.TINYASR_ZH -> "TinyASR 中文"
+    SpeechModelCatalog.TINYASR_EN -> "TinyASR 英文"
+    SpeechModelCatalog.TINYASR_JA -> "TinyASR 日语"
+    SpeechModelCatalog.TINYASR_KO -> "TinyASR 韩语"
+    SpeechModelCatalog.TINYASR_SHARED -> "TinyASR 共享组件"
     SpeechModelCatalog.PARAFORMER -> "Paraformer 流式"
     SpeechModelCatalog.XSTREAM -> "X-ASR 流式"
     SpeechModelCatalog.SENSEVOICE -> "SenseVoice 多语校正"

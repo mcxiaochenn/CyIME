@@ -20,6 +20,7 @@ class AsrModelManager(private val context: Context) {
         private const val KEY_CHOICE = "choice_"
         internal const val QWEN_ON = "qwen3"
         internal const val QWEN_OFF = "off"
+        private const val KEY_TINYASR_AUTO = "tinyasr_auto"
 
         /** 内置默认 ASR 模型（远程索引加载前/失败时的兜底）。 */
         val DEFAULT_MODEL = AsrModelInfo(
@@ -85,10 +86,12 @@ class AsrModelManager(private val context: Context) {
 
     /** ASR 分类的模型清单（索引优先，索引未加载时用内置默认）。 */
     fun getAsrModels(): List<AsrModelInfo> {
+        // TinyASR 的语言包与共享组件是「一个伪 mode + 几个包」，包 id 永远不会作为识别 mode 被选中，不进这张表。
         val fromIndex = ModelManager.getModelsByCategory(ModelCategory.ASR)
+            .filterNot { SpeechModelCatalog.isTinyAsrEntry(it.id) }
             .map { toAsrModelInfo(it) }
         // The speech catalog is for recognizers only; a speaker (voiceprint) entry must never become a fake ASR model.
-        return (fromIndex + SpeechModelCatalog.models.filter { it.category == ModelCategory.ASR }.map(::toAsrModelInfo) + DEFAULT_MODEL)
+        return (fromIndex + SpeechModelCatalog.models.filter { it.category == ModelCategory.ASR && !SpeechModelCatalog.isTinyAsrEntry(it.id) }.map(::toAsrModelInfo) + DEFAULT_MODEL)
             .distinctBy { it.id }.sortedBy { SpeechModelSelection.primaryIds.indexOf(it.id).let { order -> if (order < 0) Int.MAX_VALUE else order } }
     }
 
@@ -100,19 +103,30 @@ class AsrModelManager(private val context: Context) {
         val recognitionLanguage: String = "auto",
         /** 整句定稿用的 X-ASR 目录；为 null 时整句定稿用 SenseVoice。 */
         val finalizerDir: File? = null,
+        /** TinyASR：已完整下载的语言包（语言码 → 包目录）。 */
+        val tinyAsrDirs: Map<String, File> = emptyMap(),
+        /** TinyASR：共享组件目录（silero_vad.onnx + tinylid.bin）。 */
+        val tinyAsrSharedDir: File? = null,
+        /** TinyASR：不用自动语种时这次要用的语言包目录；自动语种时为 null，由引擎用 tinylid 在 [tinyAsrDirs] 里选。 */
+        val tinyAsrPackDir: File? = null,
+        /** TinyASR：显式打开自动语种（默认关）。 */
+        val tinyAsrAuto: Boolean = false,
     ) {
-        val ready: Boolean get() = (first == null || firstDir != null && first.files.isNotEmpty() && first.files.all { File(firstDir, it).let { f -> f.isFile && f.length() > 0 } }) &&
+        val ready: Boolean get() = if (mode == SpeechModelCatalog.TINYASR) {
+            tinyAsrSharedDir != null && (if (tinyAsrAuto && tinyAsrDirs.size > 1) true else tinyAsrPackDir != null)
+        } else (first == null || firstDir != null && first.files.isNotEmpty() && first.files.all { File(firstDir, it).let { f -> f.isFile && f.length() > 0 } }) &&
             (secondDir == null || listOf("model.int8.onnx", "tokens.txt").all { File(secondDir, it).let { f -> f.isFile && f.length() > 0 } })
-        val key: String get() = listOfNotNull(firstDir, secondDir, finalizerDir).joinToString(prefix = "$mode:$recognitionLanguage:") { dir ->
-            dir.absolutePath + ":" + dir.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }
-                .joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }
-        }
+        val key: String get() = if (mode == SpeechModelCatalog.TINYASR) {
+            val packs = tinyAsrDirs.entries.sortedBy { it.key }.joinToString { (lang, dir) -> "$lang=" + stampModelDir(dir) }
+            "$mode:$recognitionLanguage:auto=$tinyAsrAuto:shared=" + (tinyAsrSharedDir?.let(::stampModelDir) ?: "-") + ":packs=$packs"
+        } else listOfNotNull(firstDir, secondDir, finalizerDir).joinToString(prefix = "$mode:$recognitionLanguage:") { stampModelDir(it) }
     }
 
     fun selection(mode: String = getSelectedModelId(), language: InputLanguage? = null): Selection {
         if (language != null) require(SpeechLanguages.supports(mode, language)) {
             SpeechStartProblems.languageUnsupported(language.displayName)
         }
+        if (mode == SpeechModelCatalog.TINYASR) return tinyAsrSelection(language)
         // SenseVoice's automatic language detection turns short, phone-quality Mandarin into Japanese
         // (2026-10-18: up to 23% of 0.5 s telephone-band clips with "auto", none with "zh"). Chinese and
         // an unspecified language always decode as Chinese, in every build. Detection stays only when the
@@ -138,6 +152,52 @@ class AsrModelManager(private val context: Context) {
         val info = getAsrModels().firstOrNull { it.id == mode } ?: error("不支持的语音模型：$mode")
         return if (info.modelType == "sensevoice") Selection(mode, null, null, dir(mode), languageId)
         else Selection(mode, info, dir(mode), null, languageId)
+    }
+
+    private fun modelDir(id: String): File {
+        ModelStorage.migrateLegacyForModel(context, id)
+        return ModelStorage.getModelDir(context, id)
+    }
+
+    /**
+     * TinyASR 的选型：一个伪 mode + 几个包（语言包 + 共享组件）。语言包按 [language] 解析；自动语种打开且
+     * 装了不止一个包时 [Selection.tinyAsrPackDir] 留空，由引擎用 tinylid 在已下载的包里选。
+     */
+    private fun tinyAsrSelection(language: InputLanguage?): Selection {
+        val packs = buildMap {
+            for (id in SpeechModelCatalog.tinyAsrPacks) {
+                val lang = SpeechModelCatalog.tinyAsrLangOf(id) ?: continue
+                val packDir = modelDir(id)
+                val model = File(packDir, SpeechModelCatalog.tinyAsrFileOf(id))
+                if (model.isFile && model.length() > 0) put(lang, packDir)
+            }
+        }
+        val shared = modelDir(SpeechModelCatalog.TINYASR_SHARED).takeIf { dir ->
+            File(dir, "silero_vad.onnx").let { it.isFile && it.length() > 0 }
+        }
+        val auto = tinyAsrAutoEnabled()
+        val wanted = language?.id ?: "zh"
+        // 自动语种打开时：装了不止一个包就交给 tinylid 判；只装了一个包就直接用它（哪怕不是当前语言那份）。
+        val packDir = when {
+            auto && packs.size > 1 -> null
+            else -> packs[wanted] ?: if (auto) packs.values.singleOrNull() else null
+        }
+        return Selection(SpeechModelCatalog.TINYASR, null, null, null, wanted,
+            tinyAsrDirs = packs, tinyAsrSharedDir = shared, tinyAsrPackDir = packDir, tinyAsrAuto = auto)
+    }
+
+    /** TinyASR 的某个包（语言包或共享组件）是否已完整下载；设置页的下载列表用。 */
+    fun isTinyAsrEntryReady(id: String): Boolean {
+        val info = SpeechModelCatalog.models.firstOrNull { it.id == id } ?: return false
+        val dir = modelDir(id)
+        return info.files.isNotEmpty() && info.files.all { File(dir, it.name).let { f -> f.isFile && f.length() > 0 } }
+    }
+
+    /** TinyASR 自动语种：默认关（短句、电话带宽的普通话会被自动判成日语，见 [selection] 的说明）。 */
+    internal fun tinyAsrAutoEnabled(): Boolean = preferences.getBoolean(KEY_TINYASR_AUTO, false)
+
+    internal fun setTinyAsrAuto(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_TINYASR_AUTO, enabled).apply()
     }
 
     /** X-ASR for 整句定稿, when chosen ([finalizer]) and fully downloaded; when it applies is [SpeechModelSelection.xasrFinalizes]. */
@@ -225,9 +285,11 @@ class AsrModelManager(private val context: Context) {
 
     /** 听写这种语言能手动选的组合：只列这个版本接得上的。 */
     internal fun dictationChoices(language: InputLanguage): List<String> = when (language) {
-        InputLanguage.CHINESE -> listOf("xstream:sensevoice", "xstream:sensevoice,xasr", "xstream:", "paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:", "zipformer:sensevoice", "zipformer:", ":sensevoice")
-        InputLanguage.ENGLISH -> listOf("paraformer:sensevoice", "paraformer:", ":sensevoice")
-        InputLanguage.JAPANESE -> listOf("zipformer-ja-fp32:", "zipformer-ja-int8:", ":sensevoice")
+        InputLanguage.CHINESE -> listOf("xstream:sensevoice", "xstream:sensevoice,xasr", "xstream:", "paraformer:sensevoice", "paraformer:sensevoice,xasr", "paraformer:", "zipformer:sensevoice", "zipformer:", ":sensevoice", "tinyasr:")
+        InputLanguage.ENGLISH -> listOf("paraformer:sensevoice", "paraformer:", ":sensevoice", "tinyasr:")
+        InputLanguage.JAPANESE -> listOf("zipformer-ja-fp32:", "zipformer-ja-int8:", ":sensevoice", "tinyasr:")
+        // 韩语原来只有 SenseVoice 一条路（else -> emptyList()）；TinyASR 有韩语包，手动可选。
+        InputLanguage.KOREAN -> listOf(":sensevoice", "tinyasr:")
         else -> emptyList()
     }
 
@@ -274,6 +336,8 @@ class AsrModelManager(private val context: Context) {
     /** 组合里的模型是不是都下载完整了。 */
     internal fun choiceDownloaded(id: String): Boolean {
         val (draft, steps) = SpeechPlanner.parseId(id)
+        // TinyASR 不在调度表里，plannedInstalled() 里没有它的名字；按「共享组件 + 至少一个语言包」判断。
+        if (draft == "tinyasr") return runCatching { selection(SpeechModelCatalog.TINYASR).ready }.getOrDefault(false)
         val installed = plannedInstalled()
         return (listOfNotNull(draft) + steps).all { it in installed }
     }
@@ -289,6 +353,7 @@ class AsrModelManager(private val context: Context) {
         SpeechModelCatalog.SENSEVOICE -> ":sensevoice"
         SpeechModelCatalog.ZIPFORMER_JA -> "zipformer-ja-fp32:"
         SpeechModelCatalog.ZIPFORMER_JA_INT8 -> "zipformer-ja-int8:"
+        SpeechModelCatalog.TINYASR -> "tinyasr:"
         else -> null
     }
 
@@ -302,6 +367,7 @@ class AsrModelManager(private val context: Context) {
             "xstream" -> if (sense) SpeechModelCatalog.XSTREAM_TWO_PASS else SpeechModelCatalog.XSTREAM
             "zipformer-ja-fp32" -> SpeechModelCatalog.ZIPFORMER_JA
             "zipformer-ja-int8" -> SpeechModelCatalog.ZIPFORMER_JA_INT8
+            "tinyasr" -> SpeechModelCatalog.TINYASR
             null -> if (sense) SpeechModelCatalog.SENSEVOICE else null
             else -> null
         }
@@ -430,3 +496,7 @@ class AsrModelManager(private val context: Context) {
         preferences.edit().putString("selected_model", modelId).apply()
     }
 }
+
+/** 常驻引擎 key 里的目录指纹：路径 + 每个文件的名字 / 长度 / 修改时间（换包、重下都会变，引擎随之重建）。 */
+private fun stampModelDir(dir: File): String = dir.absolutePath + ":" + dir.listFiles().orEmpty().filter { it.isFile }.sortedBy { it.name }
+    .joinToString { "${it.name}:${it.length()}:${it.lastModified()}" }

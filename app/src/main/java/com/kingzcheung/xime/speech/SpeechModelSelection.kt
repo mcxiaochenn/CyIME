@@ -2,7 +2,7 @@ package com.kingzcheung.xime.speech
 
 /** One primary recognizer, optionally followed by SenseVoice. Existing stored IDs remain valid. */
 internal object SpeechModelSelection {
-    val primaryIds = listOf(SpeechModelCatalog.XSTREAM, SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA)
+    val primaryIds = listOf(SpeechModelCatalog.XSTREAM, SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.ZIPFORMER, SpeechModelCatalog.ZIPFORMER_JA_INT8, SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.TINYASR)
 
     fun supportsCorrection(mode: String) = primary(mode) in setOf(SpeechModelCatalog.XSTREAM, SpeechModelCatalog.PARAFORMER, SpeechModelCatalog.ZIPFORMER)
 
@@ -37,6 +37,8 @@ internal object SpeechModelSelection {
         SpeechModelCatalog.XSTREAM -> if (enabled) SpeechModelCatalog.XSTREAM_TWO_PASS else model
         // SenseVoice is a complete standalone choice and never corrects itself.
         SpeechModelCatalog.SENSEVOICE, SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.ZIPFORMER_JA_INT8 -> model
+        // TinyASR 自己就是完整的一条路（流式 + 整句），没有第二遍可加。
+        SpeechModelCatalog.TINYASR -> model
         else -> error("不支持的语音模型：$model")
     }
 
@@ -86,7 +88,8 @@ internal object SpeechModelSelection {
             !hasCorrection(mode) -> primary
             else -> SpeechModelCatalog.SENSEVOICE
         }
-        val streaming = primary == SpeechModelCatalog.PARAFORMER || primary == SpeechModelCatalog.ZIPFORMER || primary == SpeechModelCatalog.XSTREAM
+        val streaming = primary == SpeechModelCatalog.PARAFORMER || primary == SpeechModelCatalog.ZIPFORMER ||
+            primary == SpeechModelCatalog.XSTREAM || primary == SpeechModelCatalog.TINYASR
         return Pipeline(primary.takeIf { streaming }, finalizer, wholeSentenceOn && wholeSentenceApplies(mode, chinese))
     }
 
@@ -97,6 +100,7 @@ internal object SpeechModelSelection {
         SpeechModelCatalog.PARAFORMER -> "Paraformer · 中英"
         SpeechModelCatalog.XSTREAM -> "X-ASR 流式 · 中英"
         SpeechModelCatalog.SENSEVOICE -> "SenseVoice · 多语言"
+        SpeechModelCatalog.TINYASR -> "TinyASR · 多语言"
         else -> null
     }
 }

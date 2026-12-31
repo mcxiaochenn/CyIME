@@ -12,6 +12,9 @@ object SpeechLanguages {
         SpeechModelCatalog.ZIPFORMER_JA, SpeechModelCatalog.ZIPFORMER_JA_INT8 -> language == InputLanguage.JAPANESE
         SpeechModelCatalog.PARAFORMER -> language in setOf(InputLanguage.CHINESE, InputLanguage.ENGLISH)
         SpeechModelCatalog.SENSEVOICE -> language in InputLanguage.speech
+        // TinyASR 是多语言伪 mode（中英日韩各一个包）；语言包与共享组件的 id 落在 else -> false，
+        // 永远不会被当成 mode 存进设置。
+        SpeechModelCatalog.TINYASR -> language in InputLanguage.speech
         else -> false
     }
 

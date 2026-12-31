@@ -309,6 +309,8 @@ object ModelManager {
                         com.kingzcheung.xime.settings.JapanesePack.afterInstall(context, model.id)
                         // 轻量版下好汉字手写模型时，生僻字模板一起下。
                         com.kingzcheung.xime.handwriting.HandwritingRarePack.afterInstall(context, model)
+                        // 下好任一 TinyASR 语言包时，共享组件（VAD + 自动语种模型）一起下。
+                        com.kingzcheung.xime.speech.TinyAsrSharedPack.afterInstall(context, model)
                         if (model.id == com.kingzcheung.xime.handwriting.CyInkZhRecognizer.MODEL_ID) {
                             com.kingzcheung.xime.handwriting.CyInkZhRecognizer.release()
                         }

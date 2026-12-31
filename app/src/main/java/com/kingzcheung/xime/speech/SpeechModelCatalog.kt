@@ -23,6 +23,35 @@ object SpeechModelCatalog {
     const val XASR = "xasr-zh-en-punct-int8"
     /** 长录音与音视频导入深度精修大模型：Qwen3-ASR 0.6B INT8（上游官方归档，国内走 CyIME 魔搭副本）。 */
     const val QWEN3_ASR_06B = "qwen3-asr-0.6b-int8"
+    /**
+     * TinyASR（Telegram，Apache-2.0，零依赖 Rust 库 + INT4 Zipformer 模型）的伪 mode：一个引擎 + 四个语言包
+     * + 一个共享组件（silero_vad.onnx + tinylid.bin）。包 id 永远不会作为 mode 被选中
+     * （[SpeechLanguages.supports] 对它们返回 false）。
+     */
+    const val TINYASR = "tinyasr"
+    const val TINYASR_ZH = "tinyasr-zh"
+    const val TINYASR_EN = "tinyasr-en"
+    const val TINYASR_JA = "tinyasr-ja"
+    const val TINYASR_KO = "tinyasr-ko"
+    const val TINYASR_SHARED = "tinyasr-shared"
+    val tinyAsrPacks = listOf(TINYASR_ZH, TINYASR_EN, TINYASR_JA, TINYASR_KO)
+    fun isTinyAsrPack(id: String) = id in tinyAsrPacks
+    fun isTinyAsrEntry(id: String) = isTinyAsrPack(id) || id == TINYASR_SHARED
+    /** 语言包 id → 语言码（"zh" / "en" / "ja" / "ko"）。 */
+    fun tinyAsrLangOf(id: String): String? = when (id) {
+        TINYASR_ZH -> "zh"; TINYASR_EN -> "en"; TINYASR_JA -> "ja"; TINYASR_KO -> "ko"; else -> null
+    }
+    fun tinyAsrPackOf(lang: String): String? = tinyAsrPacks.firstOrNull { tinyAsrLangOf(it) == lang }
+    /** 语言包装进模型目录的文件名（英文包是四语合一的 en-es-it-pt.tzf）。 */
+    fun tinyAsrFileOf(id: String): String = when (id) {
+        TINYASR_ZH -> "zh.tzf"; TINYASR_EN -> "en-es-it-pt.tzf"; TINYASR_JA -> "ja.tzf"; TINYASR_KO -> "ko.tzf"
+        else -> ""
+    }
+    /** 模型与 vendored 源码（app/src/main/jni/tinyasr）pin 同一个提交：库与模型文件版本强耦合。 */
+    private const val TINYASR_PIN = "c2e03f26442ab2e4b9e14c3919a85eede2f86d84"
+    private const val TINYASR_RAW = "https://raw.githubusercontent.com/dkaraush/tinyasr/$TINYASR_PIN/models"
+    /** 官方 HuggingFace 镜像（仓库根下有 models/）；[DownloadMirrors] 会自动加 hf-mirror 国内线路。 */
+    private const val TINYASR_HF = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models"
     /** CyIME 自己 Release 里的原样转存（哈希与原站一致）：HuggingFace 和它的国内镜像都下不来时用。 */
     private const val RELEASE = "https://github.com/Cyletix/CyIME/releases/download/models/"
     private const val reazonBase = "https://huggingface.co/reazon-research/reazonspeech-k2-v2/resolve/291488c8151be24d7da4bf7af26e533fad96e407"
@@ -105,5 +134,43 @@ object SpeechModelCatalog {
                     ModelFile("tokenizer/merges.txt", "", "8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5", 1671853L),
                     ModelFile("tokenizer/tokenizer_config.json", "", "4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c", 12487L),
                 )))),
+        // ── TinyASR ──
+        // 下载的是 .tzf.gz：装进模型目录的是解压后的 .tzf（ModelFile.gzip = true，sha256 / sizeBytes 描述解压后文件，
+        // gzipSha256 / gzipSizeBytes 描述压缩包）。摘要按 pin 提交流式算出，压缩包与解压后两个都对得上才下得动。
+        ModelInfo(TINYASR_ZH, "TinyASR · 中文", "约 36 MB，边说边出字；另需 TinyASR 共享组件（会自动补下）。", ModelCategory.ASR,
+            versions = listOf(ModelVersion(version = "c2e03f26", size = "35.5 MB", files = listOf(
+                ModelFile("zh.tzf", "$TINYASR_RAW/zh.tzf.gz",
+                    sha256 = "77e634e6b16298862169df056b9f279dc9d4fd13f982eccc4f690c86a35e1bdd", sizeBytes = 49852403L,
+                    mirrors = listOf("$TINYASR_HF/zh.tzf.gz"),
+                    gzip = true, gzipSha256 = "5c381dab6ed388ac485c957835e3fe0d67edaebf00c98163b0666dabab478eea", gzipSizeBytes = 37248441L))))),
+        ModelInfo(TINYASR_EN, "TinyASR · 英文", "约 31 MB，边说边出字；另需 TinyASR 共享组件（会自动补下）。", ModelCategory.ASR,
+            versions = listOf(ModelVersion(version = "c2e03f26", size = "30.7 MB", files = listOf(
+                ModelFile("en-es-it-pt.tzf", "$TINYASR_RAW/en-es-it-pt.tzf.gz",
+                    sha256 = "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3", sizeBytes = 36923569L,
+                    mirrors = listOf("$TINYASR_HF/en-es-it-pt.tzf.gz"),
+                    gzip = true, gzipSha256 = "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20", gzipSizeBytes = 32201841L))))),
+        ModelInfo(TINYASR_JA, "TinyASR · 日语", "约 37 MB，边说边出字；另需 TinyASR 共享组件（会自动补下）。", ModelCategory.ASR,
+            versions = listOf(ModelVersion(version = "c2e03f26", size = "37.0 MB", files = listOf(
+                ModelFile("ja.tzf", "$TINYASR_RAW/ja.tzf.gz",
+                    sha256 = "a26b9d0a81371d26fd8bb53feff6488051496d9843da86a74f5838dc560b6da8", sizeBytes = 43302166L,
+                    mirrors = listOf("$TINYASR_HF/ja.tzf.gz"),
+                    gzip = true, gzipSha256 = "a45ae9ceefd835f445129186d305162ee40a2c7603b2c8bd762e4a51cbb303d7", gzipSizeBytes = 38764152L))))),
+        ModelInfo(TINYASR_KO, "TinyASR · 韩语", "约 36 MB，边说边出字；另需 TinyASR 共享组件（会自动补下）。", ModelCategory.ASR,
+            versions = listOf(ModelVersion(version = "c2e03f26", size = "36.0 MB", files = listOf(
+                ModelFile("ko.tzf", "$TINYASR_RAW/ko.tzf.gz",
+                    sha256 = "e35c44fd5da9f41daed7a7a2f18ef5cf3c00946a828de698258a28dce367dc4b", sizeBytes = 42241406L,
+                    mirrors = listOf("$TINYASR_HF/ko.tzf.gz"),
+                    gzip = true, gzipSha256 = "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0", gzipSizeBytes = 37771646L))))),
+        // VAD 是 TinyASR 的必填输入（tinyasr_load 缺它报 "no VAD model"）；tinylid 只在打开自动语种时用。
+        ModelInfo(TINYASR_SHARED, "TinyASR · 共享组件", "TinyASR 必需的语音活动检测与自动语种模型，约 5.5 MB；装了任一语言包会自动补下。", ModelCategory.ASR,
+            versions = listOf(ModelVersion(version = "c2e03f26", size = "5.5 MB", files = listOf(
+                ModelFile("silero_vad.onnx", "$TINYASR_RAW/silero_vad.onnx.gz",
+                    sha256 = "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31", sizeBytes = 2204103L,
+                    mirrors = listOf("$TINYASR_HF/silero_vad.onnx.gz"),
+                    gzip = true, gzipSha256 = "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13", gzipSizeBytes = 1936861L),
+                ModelFile("tinylid.bin", "$TINYASR_RAW/tinylid.bin.gz",
+                    sha256 = "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc", sizeBytes = 4443098L,
+                    mirrors = listOf("$TINYASR_HF/tinylid.bin.gz"),
+                    gzip = true, gzipSha256 = "3c5a84e8ef21c8245f07a9fe1f3ea2c0bf1366b2a2db7ecc26668d491ecf8e79", gzipSizeBytes = 3878012L))))),
     )
 }

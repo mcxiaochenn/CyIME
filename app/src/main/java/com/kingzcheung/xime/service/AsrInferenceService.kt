@@ -12,6 +12,8 @@ import com.kingzcheung.xime.speech.LocalSpeechSession
 import com.kingzcheung.xime.speech.CaptionDictationArbiter
 import com.kingzcheung.xime.speech.ResidentSpeechSessionOwner
 import com.kingzcheung.xime.speech.SherpaSpeechEngine
+import com.kingzcheung.xime.speech.SpeechModelCatalog
+import com.kingzcheung.xime.speech.TinyAsrSpeechEngine
 import com.kingzcheung.xime.speech.SpeechBoundary
 import com.kingzcheung.xime.speech.SpeechModelSelection
 import com.kingzcheung.xime.speech.SpeechTuningRecorder
@@ -200,8 +202,11 @@ class AsrInferenceService : Service() {
                     createEngine = {
                         constructed = true
                         val loadingAt = SystemClock.elapsedRealtime()
-                        try { SherpaSpeechEngine(this@AsrInferenceService, selection) }
-                        finally { modelLoadMs = SystemClock.elapsedRealtime() - loadingAt }
+                        try {
+                            // TinyASR（伪 mode）走自己的引擎；字幕入口不接 TinyASR，仍是 sherpa。
+                            if (selection.mode == SpeechModelCatalog.TINYASR) TinyAsrSpeechEngine(this@AsrInferenceService, selection)
+                            else SherpaSpeechEngine(this@AsrInferenceService, selection)
+                        } finally { modelLoadMs = SystemClock.elapsedRealtime() - loadingAt }
                     },
                     createSession = { engine -> LocalSpeechSession(engine,
                         onText = { text ->
