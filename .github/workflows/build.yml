@@ -112,18 +112,30 @@ jobs:
         run: |
           python3 - <<'PY'
           import glob, sys, zipfile
-          apks = glob.glob('app/build/outputs/apk/debug/*.apk')
+          abis = ('arm64-v8a', 'x86_64')
+          apks = sorted(glob.glob('app/build/outputs/apk/debug/*.apk'))
           if not apks:
               print('no debug APK found'); sys.exit(1)
-          missing = []
+          found = {abi: [] for abi in abis}
+          universal = []
           for apk in apks:
               names = set(zipfile.ZipFile(apk).namelist())
-              for abi in ('arm64-v8a', 'x86_64'):
+              for abi in abis:
                   entry = 'lib/%s/libtinyasr_jni.so' % abi
                   if entry in names:
+                      found[abi].append(apk)
                       print('OK   %s in %s' % (entry, apk))
                   else:
-                      print('MISS %s in %s' % (entry, apk)); missing.append(entry)
+                      print('MISS %s in %s' % (entry, apk))
+              if 'universal' in apk:
+                  universal.append(apk)
+          # 产物按 ABI 拆分：两个 ABI 各自至少要进一个 APK（armeabi-v7a / x86 本来就不编）。
+          missing = ['lib/%s/libtinyasr_jni.so in every APK' % abi for abi in abis if not found[abi]]
+          # 通用包是用户最可能装的那个：它里面两个 ABI 都要有，不能只靠拆分包凑数。
+          for apk in universal:
+              missing += ['lib/%s/libtinyasr_jni.so in universal APK %s' % (abi, apk) for abi in abis if apk not in found[abi]]
+          for line in missing:
+              print('MISS ' + line)
           sys.exit(1 if missing else 0)
           PY
 

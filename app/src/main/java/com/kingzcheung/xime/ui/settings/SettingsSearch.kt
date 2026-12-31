@@ -480,6 +480,8 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("一次识别", "$speech › 语音输入", SettingsRoutes.SpeechToText, "一次识别 初稿 流式 边说边出字 第一遍 主模型 X-ASR Paraformer SenseVoice Zipformer 语音模型", section = "手动指定"),
         SettingsSearchEntry("二次校正", "$speech › 语音输入", SettingsRoutes.SpeechToText, "二次校正 二次矫正 第二遍 停顿校正 整句定稿 不使用 不校正 空着 SenseVoice X-ASR 语音模型", section = "手动指定"),
         SettingsSearchEntry("语音包", "$speech › 语音输入", SettingsRoutes.SpeechToText, "语音包 语音模型 下载 准确 错字 自动 说话时 主模型 边说边出字 整句 定稿 整句定稿 校正 二次校正 不校正 说完后 本地识别 本地 离线 无需网络 Paraformer SenseVoice Zipformer X-ASR XASR 日语 英文 选模型 手动 指定 换模型 试模型 错字率 速度 实测", anchor = "手动指定", section = "中文语音"),
+        // 只在手动选了 TinyASR 或已经下过它的包时才显示；不显示时亮「手动指定」那一组。
+        SettingsSearchEntry("自动判断语言", "$speech › 语音输入", SettingsRoutes.SpeechToText, "TinyASR 自动判断语言 自动语种 语种识别 多语言 中文 英文 日语 韩语 语言包 语音模型", section = "手动指定"),
         SettingsSearchEntry("录音转写", speech, SettingsRoutes.SpeechToText, "录音转写 录音转文字 复听 自动复听 不复听 始终复听 整段精修", section = "识别方式"),
         SettingsSearchEntry("实时字幕", speech, SettingsRoutes.SpeechToText, "实时字幕 字幕复听 自动复听 不复听 始终复听 字幕延迟", section = "识别方式"),
         SettingsSearchEntry("收音与输入", speech, SettingsRoutes.SpeechToText, "收音 麦克风 连续语音 蓝牙 隔空输入 外放 语音总开关", section = "识别方式"),
