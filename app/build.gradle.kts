@@ -11,6 +11,7 @@ plugins {
 }
 
 apply(from = "build-logic/tasks-native.gradle.kts")
+apply(from = "build-logic/tasks-tinyasr.gradle.kts")
 apply(from = "build-logic/tasks-source-patches.gradle.kts")
 apply(from = "build-logic/tasks-speech.gradle.kts")
 apply(from = "build-logic/tasks-bundled-models.gradle.kts")

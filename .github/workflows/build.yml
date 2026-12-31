@@ -45,6 +45,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build
+
+      - name: Set up Rust toolchain
+        # vendored tinyasr（app/src/main/jni/tinyasr）交叉编译用；静态库不需要 NDK linker。
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
           
       - name: Cache native deps
         uses: actions/cache@v6
@@ -72,6 +78,10 @@ jobs:
             
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Build TinyASR static libraries
+        # 缺 cargo / 编译失败 / 静态库缺 C 符号都在这里就失败，不等到链接报一堆未定义符号。
+        run: ./gradlew buildTinyAsr --no-daemon -PtinyasrRequired=true
         
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest :plugin-core:testDebugUnitTest --no-daemon
@@ -94,7 +104,28 @@ jobs:
       - name: Build Debug APKs
         # 单元测试没过也照样编，编不过要当场看得见；测试没过这次运行仍然算失败。
         if: ${{ !cancelled() }}
-        run: ./gradlew assembleDebug --no-daemon
+        run: ./gradlew assembleDebug --no-daemon -PtinyasrRequired=true
+
+      - name: Verify TinyASR native library in APK
+        # CMake 的 if(EXISTS) 守卫在缺静态库时会整段跳过目标、CI 照样绿；这里按 APK 内容兜住。
+        if: ${{ !cancelled() }}
+        run: |
+          python3 - <<'PY'
+          import glob, sys, zipfile
+          apks = glob.glob('app/build/outputs/apk/debug/*.apk')
+          if not apks:
+              print('no debug APK found'); sys.exit(1)
+          missing = []
+          for apk in apks:
+              names = set(zipfile.ZipFile(apk).namelist())
+              for abi in ('arm64-v8a', 'x86_64'):
+                  entry = 'lib/%s/libtinyasr_jni.so' % abi
+                  if entry in names:
+                      print('OK   %s in %s' % (entry, apk))
+                  else:
+                      print('MISS %s in %s' % (entry, apk)); missing.append(entry)
+          sys.exit(1 if missing else 0)
+          PY
 
       - name: Build Plugin XIPKs
         run: bash scripts/build-plugins.sh

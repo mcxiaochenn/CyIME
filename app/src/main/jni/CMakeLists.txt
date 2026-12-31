@@ -263,3 +263,31 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
 endif()
 target_link_libraries(cyime_qnn log dl)
 target_link_options(cyime_qnn PRIVATE "-Wl,-z,max-page-size=16384")
+
+# TinyASR JNI 库（vendored Rust 静态库 app/src/main/jni/tinyasr，见该目录的 VENDORED.md）。
+# 静态库由 app/build-logic/tasks-tinyasr.gradle.kts 的 buildTinyAsr 交叉编译到 lib/<abi>/libtinyasr.a。
+# 变量先给默认值：TINYASR_DIR 未定义时 if(EXISTS ${TINYASR_DIR}/...) 会去测一个相对路径，静默跳过整个目标，
+# CI 照样绿但 APK 里没有 libtinyasr_jni.so（build.yml 里另有 APK 内容断言兜住这一点）。
+set(TINYASR_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tinyasr" CACHE PATH "vendored tinyasr sources")
+if(EXISTS "${TINYASR_DIR}/lib/${ANDROID_ABI}/libtinyasr.a")
+  add_library(tinyasr_static STATIC IMPORTED)
+  set_target_properties(tinyasr_static PROPERTIES
+      IMPORTED_LOCATION "${TINYASR_DIR}/lib/${ANDROID_ABI}/libtinyasr.a"
+  )
+  add_library(tinyasr_jni SHARED
+      tinyasr_jni.cc
+  )
+  target_include_directories(tinyasr_jni PRIVATE
+      "${TINYASR_DIR}/include"
+  )
+  target_link_libraries(tinyasr_jni
+      tinyasr_static
+      log
+      android
+  )
+  target_link_options(tinyasr_jni PRIVATE "-Wl,-z,max-page-size=16384")
+else()
+  # 这个 ABI 没有编出静态库（目前只保证 arm64-v8a 与 x86_64）：不产出 libtinyasr_jni.so，
+  # Kotlin 侧 System.loadLibrary 抛 UnsatisfiedLinkError（LinkageError）→ SpeechStartProblems.runtimeMissing。
+  message(STATUS "tinyasr staticlib for ${ANDROID_ABI} not found; libtinyasr_jni.so is skipped")
+endif()

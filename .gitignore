@@ -28,6 +28,10 @@ app/src/main/jni/librime/
 app/src/main/jni/snappy/
 app/src/main/jni/boost*
 app/src/main/jni/onnxruntime/
+# vendored tinyasr 的构建产物（源码与许可文件要提交，见 app/src/main/jni/tinyasr/VENDORED.md）
+app/src/main/jni/tinyasr/target/
+app/src/main/jni/tinyasr/lib/
+app/src/main/jni/tinyasr/Cargo.lock
 app/src/main/jniLibs/
 app/src/main/jni/librime-t9/build_test/
 app/src/main/jni/librime-t9/build_test_android_*/
