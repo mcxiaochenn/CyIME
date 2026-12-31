@@ -133,7 +133,8 @@ android {
         // 安装身份（对外）与源码 namespace（内部）分离：
         // applicationId 使用 CyIME 自己的包名，namespace 保留 com.kingzcheung.xime，
         // 以便继续跟踪上游、避免大规模移动源码目录。
-        applicationId = "com.cyletix.cyime"
+        // 测试包用 -PximeApplicationId=<包名> 换安装身份（与正式版并存安装）；不给就是正式包名。
+        applicationId = providers.gradleProperty("ximeApplicationId").orNull ?: "com.cyletix.cyime"
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
