@@ -140,9 +140,13 @@ jobs:
           PY
 
       - name: Build Plugin XIPKs
+        # 单测红（基线就有 6 个与 TinyASR 无关的失败）也照样产出：运行整体仍算失败，产物照样上传。
+        if: ${{ !cancelled() }}
         run: bash scripts/build-plugins.sh
 
       - name: Upload Debug APKs
+        # 同上：APK 是这轮的交付物，不该因为与它无关的基线单测失败而拿不到。
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: debug-apks
